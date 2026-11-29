@@ -1,19 +1,26 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Technician Dashboard</title>
-</head>
-<body>
+{% extends "base.html" %}
 
-    <h1>Technician Dashboard</h1>
+{% block title %}Ticket queue{% endblock %}
 
-    <p>Logged in as: {{ technician_email }}</p>
+{% block area %}area-staff{% endblock %}
 
-    <form method="post" action="{{ url_for('logout') }}">
+{% block brand_href %}{{ url_for('dashboard') }}{% endblock %}
+
+{% block nav %}
+    <span class="site-nav__who">Logged in as {{ technician_email }}</span>
+    <form class="inline-form" method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">Log out</button>
+        <button class="button button--quiet" type="submit">Log out</button>
     </form>
+{% endblock %}
 
-</body>
-</html>
+{% block content %}
+
+    <h1>Ticket queue</h1>
+
+    <div class="empty-state">
+        <p><strong>The ticket queue is still being built.</strong></p>
+        <p>Open tickets will appear here, sorted by priority and time, once it's ready.</p>
+    </div>
+
+{% endblock %}

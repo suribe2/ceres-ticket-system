@@ -1,48 +1,60 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Technician Login</title>
-</head>
-<body>
+{% extends "base.html" %}
 
-    <h1>Technician Login</h1>
+{% block title %}Technician log in{% endblock %}
 
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <p class="{{ category }}">{{ message }}</p>
-        {% endfor %}
-    {% endwith %}
+{% block area %}area-staff{% endblock %}
+
+{% block brand_href %}{{ url_for('technician_login') }}{% endblock %}
+
+{% block nav %}
+    <a href="{{ url_for('submit_ticket') }}">Employee portal</a>
+{% endblock %}
+
+{% block content %}
+
+    <div class="page-intro">
+        <h1>Technician log in</h1>
+        <p class="lede">
+            For Keystone IT staff. Employees can
+            <a href="{{ url_for('submit_ticket') }}">submit a ticket</a> without an account.
+        </p>
+    </div>
+
+    {% include "_flashes.html" %}
 
     <form method="post" action="{{ url_for('technician_login') }}">
 
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <label for="technician_email">Email:</label>
-        <input
-            type="email"
-            id="technician_email"
-            name="technician_email"
-            value="{{ form_data.technician_email }}"
-            required
-        >
+        <div class="field">
+            <label class="field__label" for="technician_email">Email</label>
+            <input
+                class="input"
+                type="email"
+                id="technician_email"
+                name="technician_email"
+                value="{{ form_data.technician_email }}"
+                autocomplete="username"
+                required
+            >
+        </div>
 
-        <br><br>
+        <div class="field">
+            <label class="field__label" for="password">Password</label>
+            <input
+                class="input"
+                type="password"
+                id="password"
+                name="password"
+                autocomplete="current-password"
+                required
+            >
+        </div>
 
-        <label for="password">Password:</label>
-        <input
-            type="password"
-            id="password"
-            name="password"
-            required
-        >
-
-        <br><br>
-
-        <button type="submit">Log In</button>
+        <div class="actions">
+            <button class="button" type="submit">Log in</button>
+        </div>
 
     </form>
 
-</body>
-</html>
+{% endblock %}

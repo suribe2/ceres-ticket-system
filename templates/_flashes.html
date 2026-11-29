@@ -1,0 +1,6 @@
+{# Validation, lookup and database error messages from flash() #}
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+        <p class="alert alert--{{ category }}" role="alert">{{ message }}</p>
+    {% endfor %}
+{% endwith %}
