@@ -1,29 +1,81 @@
+{% extends "base.html" %}
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ticket Confirmation</title>
-</head>
-<body>
+{% block title %}Ticket submitted{% endblock %}
 
-    <h1>Ticket Submitted Successfully!</h1>
+{% block content %}
 
-    <p>Your ticket ID is:</p>
+    <h1>Ticket submitted</h1>
 
-    <h2>{{ ticket_id }}</h2>
+    <p class="tape-label" id="ticket-id-label">Your ticket ID</p>
+    <div class="tape-reel">
+        <p class="tape" aria-labelledby="ticket-id-label">
+            {%- for i in range(0, ticket_id|length, 4) -%}
+                <span>{{ ticket_id[i:i + 4] }}</span>
+            {%- endfor -%}
+        </p>
+    </div>
 
-    <p>
-        Save this ticket ID. You will need it
-        to check your ticket status later.
+    <p class="keep-note">
+        Keep this ID. To check progress, enter it with your work email on the status page.
     </p>
 
-    <a href="{{ url_for('submit_ticket') }}">
-        Submit Another Ticket
-    </a>
+    <div class="actions">
+        <a class="button" href="{{ url_for('lookup_ticket_status') }}">Check status</a>
+        <button class="button button--quiet" type="button" id="copy-id" data-ticket-id="{{ ticket_id }}" hidden>
+            Copy ticket ID
+        </button>
+        <span class="copy-status" id="copy-status" aria-live="polite"></span>
+    </div>
 
-    <p><a href="{{ url_for('lookup_ticket_status') }}">Check the status of this ticket</a></p>
+    <p class="keep-note">
+        <a href="{{ url_for('submit_ticket') }}">Submit another ticket</a>
+    </p>
 
-</body>
-</html>
+    <script>
+        (function () {
+            var button = document.getElementById("copy-id");
+            var status = document.getElementById("copy-status");
+            var tape = document.querySelector(".tape");
+            if (!button) return;
+            button.hidden = false;
+
+            function copied() {
+                status.textContent = "Copied " + button.dataset.ticketId;
+            }
+
+            function selectId() {
+                var range = document.createRange();
+                range.selectNodeContents(tape);
+                var selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                return selection;
+            }
+
+            function couldNotCopy() {
+                selectId();
+                status.textContent = "Couldn't copy automatically. The ID is selected, so press Ctrl+C or Cmd+C.";
+            }
+
+            button.addEventListener("click", function () {
+                // 1. Copy the selected ID with the classic copy command, which
+                //    works in most browsers while the click is still happening.
+                var selection = selectId();
+                var ok = false;
+                try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+                selection.removeAllRanges();
+                if (ok) {
+                    copied();
+                    return;
+                }
+                // 2. Otherwise try the Clipboard API.
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(button.dataset.ticketId).then(copied, couldNotCopy);
+                } else {
+                    couldNotCopy();
+                }
+            });
+        })();
+    </script>
+
+{% endblock %}
