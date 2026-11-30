@@ -1,18 +1,45 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ticket Status</title>
-</head>
-<body>
+{% extends "base.html" %}
 
-    <h1>Ticket Status</h1>
+{% block title %}Ticket status{% endblock %}
 
-    <p>Ticket ID: <strong>{{ ticket_id }}</strong></p>
-    <p>Current status: <strong>{{ status }}</strong></p>
+{% block content %}
 
-    <p><a href="{{ url_for('lookup_ticket_status') }}">Check another ticket</a></p>
+    {% set steps = ["Open", "Assigned", "Resolved"] %}
+    {% set current = steps.index(status) if status in steps else -1 %}
+    {% set messages = {
+        "Open": ("In the queue", "A technician hasn't picked this ticket up yet. Check back later."),
+        "Assigned": ("A technician is on it", "Your ticket has been assigned and is being worked on."),
+        "Resolved": ("Resolved", "The technician marked this as fixed. If the problem comes back, submit a new ticket.")
+    } %}
 
-</body>
-</html>
+    <h1>Ticket status</h1>
+
+    <div class="ticket-ref">
+        <span>Ticket</span>
+        <span class="tape tape--small">{{ ticket_id }}</span>
+    </div>
+
+    <ol class="track" aria-label="Ticket progress">
+        {% for step in steps %}
+            <li class="track__step{% if loop.index0 < current %} is-done{% elif loop.index0 == current %} is-current{% endif %}"
+                {% if loop.index0 == current %}aria-current="step"{% endif %}>
+                <span class="track__dot" aria-hidden="true"></span>
+                <span>{{ step }}</span>
+            </li>
+        {% endfor %}
+    </ol>
+
+    <div class="status-message">
+        {% if status in messages %}
+            <h2>{{ messages[status][0] }}</h2>
+            <p>{{ messages[status][1] }}</p>
+        {% else %}
+            <h2>{{ status }}</h2>
+        {% endif %}
+    </div>
+
+    <p class="keep-note">
+        <a href="{{ url_for('lookup_ticket_status') }}">Check another ticket</a>
+    </p>
+
+{% endblock %}

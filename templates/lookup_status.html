@@ -1,55 +1,60 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Check Ticket Status</title>
-</head>
-<body>
+{% extends "base.html" %}
 
-    <h1>Check Ticket Status</h1>
+{% block title %}Check ticket status{% endblock %}
 
-    <!-- Display validation and lookup error messages -->
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <p class="{{ category }}">{{ message }}</p>
-        {% endfor %}
-    {% endwith %}
+{% block content %}
+
+    <div class="page-intro">
+        <h1>Check a ticket's status</h1>
+        <p class="lede">
+            Enter the work email you used and the ticket ID from your confirmation page.
+        </p>
+    </div>
+
+    {% include "_flashes.html" %}
 
     <form method="post" action="{{ url_for('lookup_ticket_status') }}">
 
         <!-- CSRF protection -->
-        <input type="hidden"
-               name="csrf_token"
-               value="{{ csrf_token() }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <label for="employee_email">Employee Email:</label>
-        <input
-            type="email"
-            id="employee_email"
-            name="employee_email"
-            value="{{ form_data.employee_email }}"
-            required
-        >
+        <div class="field">
+            <label class="field__label" for="employee_email">Work email</label>
+            <input
+                class="input"
+                type="email"
+                id="employee_email"
+                name="employee_email"
+                value="{{ form_data.employee_email }}"
+                autocomplete="email"
+                required
+            >
+        </div>
 
-        <br><br>
+        <div class="field">
+            <label class="field__label" for="ticket_id">Ticket ID</label>
+            <p class="field__hint" id="ticket-id-hint">12 letters and numbers.</p>
+            <div class="input-prefix">
+                <span class="input-prefix__mark" aria-hidden="true">#</span>
+                <input
+                    class="input input--id"
+                    type="text"
+                    id="ticket_id"
+                    name="ticket_id"
+                    value="{{ form_data.ticket_id }}"
+                    aria-describedby="ticket-id-hint"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    required
+                >
+            </div>
+        </div>
 
-        <label for="ticket_id">Ticket ID:</label>
-        <input
-            type="text"
-            id="ticket_id"
-            name="ticket_id"
-            value="{{ form_data.ticket_id }}"
-            required
-        >
-
-        <br><br>
-
-        <button type="submit">Check Status</button>
+        <div class="actions">
+            <button class="button" type="submit">Check status</button>
+        </div>
 
     </form>
 
-    <p><a href="{{ url_for('submit_ticket') }}">Submit a new ticket</a></p>
-
-</body>
-</html>
+{% endblock %}

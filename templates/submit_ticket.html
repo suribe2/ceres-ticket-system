@@ -1,86 +1,102 @@
+{% extends "base.html" %}
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Submit Support Ticket</title>
-</head>
-<body>
+{% block title %}Submit a ticket{% endblock %}
 
-    <h1>Submit a Support Ticket</h1>
+{% block content %}
 
-    <!-- Display validation and database error messages -->
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <p class="{{ category }}">{{ message }}</p>
-        {% endfor %}
-    {% endwith %}
+    <div class="page-intro">
+        <h1>Submit a ticket</h1>
+        <p class="lede">
+            Describe the problem and a technician will pick it up from the queue.
+            You'll get a ticket ID to track it.
+        </p>
+    </div>
+
+    {% include "_flashes.html" %}
 
     <form method="post" action="{{ url_for('submit_ticket') }}">
 
         <!-- CSRF protection -->
-        <input type="hidden"
-               name="csrf_token"
-               value="{{ csrf_token() }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <!-- Employee email -->
-        <label for="employee_email">Employee Email:</label>
-        <input
-            type="email"
-            id="employee_email"
-            name="employee_email"
-            value="{{ form_data.employee_email }}"
-            required
-        >
-
-        <br><br>
-
-        <!-- Priority -->
-        <label for="priority">Priority:</label>
-        <select id="priority" name="priority" required>
-            <option value="" disabled
-                {% if not form_data.priority %}selected{% endif %}>
-                Select Priority
-            </option>
-
-            {% for level in ["Low", "Medium", "High"] %}
-                <option value="{{ level }}"
-                    {% if form_data.priority == level %}selected{% endif %}>
-                    {{ level }}
-                </option>
-            {% endfor %}
-        </select>
-
-        <br><br>
+        <div class="field">
+            <label class="field__label" for="employee_email">Work email</label>
+            <input
+                class="input"
+                type="email"
+                id="employee_email"
+                name="employee_email"
+                value="{{ form_data.employee_email }}"
+                autocomplete="email"
+                required
+            >
+        </div>
 
         <!-- Equipment -->
-        <label for="equipment">Equipment:</label>
-        <input
-            type="text"
-            id="equipment"
-            name="equipment"
-            value="{{ form_data.equipment }}"
-            required
-        >
+        <div class="field">
+            <label class="field__label" for="equipment">Equipment</label>
+            <p class="field__hint" id="equipment-hint">For example: Dell laptop, HP printer, monitor.</p>
+            <input
+                class="input"
+                type="text"
+                id="equipment"
+                name="equipment"
+                value="{{ form_data.equipment }}"
+                list="equipment-types"
+                aria-describedby="equipment-hint"
+                autocomplete="off"
+                required
+            >
+            <datalist id="equipment-types">
+                {% for item in ["Laptop", "Desktop", "Monitor", "Keyboard", "Mouse", "Printer", "Phone", "Headset", "Docking station", "Software"] %}
+                    <option value="{{ item }}">
+                {% endfor %}
+            </datalist>
+        </div>
 
-        <br><br>
+        <!-- Priority -->
+        <fieldset class="field">
+            <legend class="field__label">Priority</legend>
+            <div class="choices">
+                {% for level, desc in [
+                    ("High", "I can't work until this is fixed."),
+                    ("Medium", "I can work, but it's slowing me down."),
+                    ("Low", "It's a nuisance, but I can work normally.")
+                ] %}
+                    <label class="choice">
+                        <input
+                            type="radio"
+                            name="priority"
+                            value="{{ level }}"
+                            {% if form_data.priority == level %}checked{% endif %}
+                            required
+                        >
+                        <span class="choice__name">{{ level }}</span>
+                        <span class="choice__desc">{{ desc }}</span>
+                    </label>
+                {% endfor %}
+            </div>
+        </fieldset>
 
         <!-- Description -->
-        <label for="description">Description:</label>
-        <textarea
-            id="description"
-            name="description"
-            rows="5"
-            cols="40"
-            required
-        >{{ form_data.description }}</textarea>
+        <div class="field">
+            <label class="field__label" for="description">What's happening?</label>
+            <p class="field__hint" id="description-hint">Include any error messages and when it started.</p>
+            <textarea
+                class="input"
+                id="description"
+                name="description"
+                rows="6"
+                aria-describedby="description-hint"
+                required
+            >{{ form_data.description }}</textarea>
+        </div>
 
-        <br><br>
-
-        <button type="submit">Submit Ticket</button>
+        <div class="actions">
+            <button class="button" type="submit">Submit ticket</button>
+        </div>
 
     </form>
 
-</body>
-</html>
+{% endblock %}
