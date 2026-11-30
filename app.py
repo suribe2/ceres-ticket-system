@@ -15,6 +15,7 @@ from tickets import (
     get_hardware_report,
 )
 from auth import login_technician
+from rate_limit import RateLimitError, check_ticket_limit, record_ticket
 
 
 load_dotenv()
@@ -56,12 +57,17 @@ def submit_ticket():
         }
 
         try:
+            # SEC-03: a RateLimitError is shown like any other form error
+            check_ticket_limit(form_data["employee_email"], request.remote_addr)
+
             ticket_id = create_ticket(
                 employee_email=form_data["employee_email"],
                 priority=form_data["priority"],
                 equipment=form_data["equipment"],
                 description=form_data["description"]
             )
+
+            record_ticket(form_data["employee_email"], request.remote_addr)
 
             session["ticket_id"] = ticket_id
 
@@ -165,7 +171,8 @@ def technician_login():
         try:
             technician = login_technician(
                 technician_email=form_data["technician_email"],
-                password=password
+                password=password,
+                ip_address=request.remote_addr
             )
 
             # Reset session before storing authenticated technician email
@@ -175,6 +182,10 @@ def technician_login():
             session["technician_email"] = technician["technician_email"]
 
             return redirect(url_for("dashboard"))
+
+        # SEC-06: locked out after too many failed attempts
+        except RateLimitError as error:
+            flash(str(error), "error")
 
         except ValueError:
             flash("Invalid email or password.", "error")
