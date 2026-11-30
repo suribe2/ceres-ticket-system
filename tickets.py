@@ -70,6 +70,12 @@ def create_ticket(employee_email, priority, equipment, description):
                     description
                 ))
 
+                # Add the status lookup row to DS-03 in the same transaction
+                cur.execute("""
+                    INSERT INTO ds_03 (ticket_id, employee_email, status)
+                    VALUES (%s, %s, 'Open')
+                """, (ticket_id, employee_email))
+
                 conn.commit()
                 cur.close()
 
@@ -107,10 +113,10 @@ def lookup_status(employee_email, ticket_id):
     try:
         cur = conn.cursor()
 
-        # Query ticket status matching employee email and ticket ID
+        # Query the status lookup table (DS-03) for a matching email and ticket ID
         cur.execute("""
             SELECT ticket_id, status
-            FROM ds_01
+            FROM ds_03
             WHERE employee_email = %s
             AND ticket_id = %s
         """, (employee_email, ticket_id))
@@ -254,6 +260,15 @@ def update_ticket(ticket_id, status, internal_note):
             conn.rollback()
             cur.close()
             raise ValueError("Ticket not found.")
+
+        # Keep DS-03 in step with DS-01 in the same transaction (ALG-06)
+        cur.execute("""
+            INSERT INTO ds_03 (ticket_id, employee_email, status)
+            SELECT ticket_id, employee_email, status
+            FROM ds_01
+            WHERE ticket_id = %s
+            ON CONFLICT (ticket_id) DO UPDATE SET status = EXCLUDED.status
+        """, (ticket_id,))
 
         conn.commit()
         cur.close()
