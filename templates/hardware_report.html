@@ -1,54 +1,112 @@
 {% extends "base.html" %}
 
-{% block title %}Hardware Support Report{% endblock %}
+{% block title %}Hardware report{% endblock %}
 
 {% block area %}area-staff{% endblock %}
 
+{% block page_class %}page--wide{% endblock %}
+
 {% block brand_href %}{{ url_for('dashboard') }}{% endblock %}
+
+{% block nav %}{% include "_staff_nav.html" %}{% endblock %}
 
 {% block content %}
 
-<h1>Hardware Support Report</h1>
+    <div class="page-intro">
+        <h1>Hardware report</h1>
+        <p class="lede">Tickets grouped by equipment, so you can see which hardware causes the most problems.</p>
+    </div>
 
-<p>Logged in as: {{ technician_email }}</p>
+    <form class="report-picker" method="get" action="{{ url_for('hardware_report') }}">
+        <div class="field">
+            <label class="field__label" for="equipment">Report type</label>
+            <select class="input input--compact" id="equipment" name="equipment">
+                <option value="">All equipment</option>
+                {% for e in equipment_types %}
+                    <option value="{{ e }}" {% if equipment == e %}selected{% endif %}>{{ e }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="button" type="submit">Generate report</button>
+    </form>
 
-<p>
-    <a href="{{ url_for('dashboard') }}">&larr; Back to Dashboard</a>
-</p>
+    {% include "_flashes.html" %}
 
-{% with messages = get_flashed_messages(with_categories=true) %}
-    {% for category, message in messages %}
-        <p class="{{ category }}">{{ message }}</p>
-    {% endfor %}
-{% endwith %}
+    <section class="report-section" aria-labelledby="summary-heading">
+        <h2 id="summary-heading">{{ equipment if equipment else "All equipment" }}</h2>
 
-{% if report_rows %}
-    <table border="1" cellpadding="6" cellspacing="0">
-        <thead>
-            <tr>
-                <th>Equipment</th>
-                <th>Total Tickets</th>
-                <th>Open</th>
-                <th>Assigned</th>
-                <th>Resolved</th>
-                <th>High Priority</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in report_rows %}
-                <tr>
-                    <td>{{ row.equipment }}</td>
-                    <td>{{ row.total_tickets }}</td>
-                    <td>{{ row.open_count }}</td>
-                    <td>{{ row.assigned_count }}</td>
-                    <td>{{ row.resolved_count }}</td>
-                    <td>{{ row.high_priority_count }}</td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-{% else %}
-    <p>No tickets found for the hardware report.</p>
-{% endif %}
+        {% if report_rows %}
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Equipment</th>
+                            <th scope="col" class="num">Total</th>
+                            <th scope="col" class="num">Open</th>
+                            <th scope="col" class="num">Assigned</th>
+                            <th scope="col" class="num">Resolved</th>
+                            <th scope="col" class="num">High priority</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in report_rows %}
+                            <tr>
+                                <td>{{ row.equipment }}</td>
+                                <td class="num">{{ row.total_tickets }}</td>
+                                <td class="num">{{ row.open_count }}</td>
+                                <td class="num">{{ row.assigned_count }}</td>
+                                <td class="num">{{ row.resolved_count }}</td>
+                                <td class="num">{{ row.high_priority_count }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elif equipment %}
+            <div class="empty-state">
+                <p><strong>No tickets for this equipment type.</strong></p>
+                <p><a href="{{ url_for('hardware_report') }}">Show all equipment</a></p>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <p><strong>No ticket data available for hardware reporting.</strong></p>
+                <p>The report fills in as employees submit tickets.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    {% if equipment and report_rows %}
+        <section class="report-section" aria-labelledby="resolved-heading">
+            <h2 id="resolved-heading">Resolved tickets</h2>
+
+            {% if resolved_tickets %}
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Ticket</th>
+                                <th scope="col">Priority</th>
+                                <th scope="col">Submitted (UTC)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for t in resolved_tickets %}
+                                <tr>
+                                    <td><a class="id-link" href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}">{{ t.ticket_id }}</a></td>
+                                    <td><span class="prio prio--{{ t.priority }}">{{ t.priority }}</span></td>
+                                    <td class="nowrap">{{ t.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state">
+                    <p><strong>No resolved tickets for this equipment type.</strong></p>
+                    <p>The counts above still include its open and assigned tickets.</p>
+                </div>
+            {% endif %}
+        </section>
+    {% endif %}
 
 {% endblock %}

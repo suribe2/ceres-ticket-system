@@ -13,6 +13,8 @@ from tickets import (
     get_ticket_by_id,
     update_ticket,
     get_hardware_report,
+    get_equipment_types,
+    get_resolved_tickets,
 )
 from auth import login_technician
 from rate_limit import check_and_record_ticket, GENERIC_LOGIN_MESSAGE
@@ -29,13 +31,21 @@ if not secret_key:
     raise RuntimeError("SECRET_KEY must be configured in .env")
 
 app.config["SECRET_KEY"] = secret_key
-app.config["PERMANENT_SESSION_LIFETIME"] = 1800
+# SEC-04: technicians are logged out after 15 minutes without a request
+# (Flask renews the session cookie on every request)
+app.config["PERMANENT_SESSION_LIFETIME"] = 900
 
 # Enable global CSRF protection across all POST forms
 CSRFProtect(app)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+# Home page: employees land on the ticket form
+@app.route("/", methods=["GET"])
+def home():
+    return redirect(url_for("submit_ticket"))
 
 
 # Employee ticket submission route (FR-01, FR-02)
@@ -209,25 +219,32 @@ def dashboard():
     if not technician_email:
         return redirect(url_for("technician_login"))
 
-    status_filter = request.args.get("status", "").strip()
+    # Default view: active tickets (Open and Assigned), High priority first (ALG-03)
+    status_filter = request.args.get("status", "active").strip()
     priority_filter = request.args.get("priority", "").strip()
+    sort = request.args.get("sort", "priority").strip()
 
     try:
         tickets = get_all_tickets(
             status_filter=status_filter,
-            priority_filter=priority_filter
+            priority_filter=priority_filter,
+            sort=sort
         )
+        equipment_types = get_equipment_types()
     except psycopg2.Error:
         logger.exception("Failed to load dashboard tickets")
         flash("Unable to load tickets right now.", "error")
         tickets = []
+        equipment_types = []
 
     return render_template(
         "dashboard.html",
         technician_email=technician_email,
         tickets=tickets,
         status_filter=status_filter,
-        priority_filter=priority_filter
+        priority_filter=priority_filter,
+        sort=sort,
+        equipment_types=equipment_types
     )
 
 
@@ -285,17 +302,30 @@ def hardware_report():
     if not technician_email:
         return redirect(url_for("technician_login"))
 
+    # Report type: one equipment type, or every type when left blank (ALG-07)
+    equipment = request.args.get("equipment", "").strip()
+    resolved_tickets = []
+
     try:
-        report_rows = get_hardware_report()
+        equipment_types = get_equipment_types()
+        report_rows = get_hardware_report(equipment or None)
+
+        if equipment:
+            resolved_tickets = get_resolved_tickets(equipment)
+
     except psycopg2.Error:
         logger.exception("Failed to generate hardware report")
         flash("Unable to generate hardware report.", "error")
+        equipment_types = []
         report_rows = []
 
     return render_template(
         "hardware_report.html",
         technician_email=technician_email,
-        report_rows=report_rows
+        report_rows=report_rows,
+        equipment=equipment,
+        equipment_types=equipment_types,
+        resolved_tickets=resolved_tickets
     )
 
 

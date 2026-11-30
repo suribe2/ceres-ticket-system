@@ -85,6 +85,11 @@ With the containers running, apply the schema:
 bash
 docker-compose exec db psql -U <username> -d <database_name> -f /schema.sql
 
+If your database was created from an older `schema.sql`, run `upgrade.sql` once instead. It adds the rate-limit table (DS-05) and fills the status lookup table (DS-03) for existing tickets, and it is safe to run again:
+
+bash
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < upgrade.sql
+
 
 ### 5. Open the app
 

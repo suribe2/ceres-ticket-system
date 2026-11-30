@@ -1,3 +1,4 @@
+import re
 import secrets
 import string
 import psycopg2
@@ -10,6 +11,8 @@ MAX_ATTEMPTS = 5
 
 VALID_STATUSES = ("Open", "Assigned", "Resolved")
 VALID_PRIORITIES = ("Low", "Medium", "High")
+
+EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
 # Generate a random ticket ID
@@ -42,6 +45,13 @@ def create_ticket(employee_email, priority, equipment, description):
     equipment = equipment.strip()
     description = description.strip()
 
+    # Check formats (design document 7.4): one "@", no spaces, a dot in the domain
+    if not EMAIL_PATTERN.fullmatch(employee_email):
+        raise ValueError("Enter a valid work email, like name@keystone.com.")
+
+    if priority not in VALID_PRIORITIES:
+        raise ValueError("Choose a priority: High, Medium or Low.")
+
     conn = get_connection()
 
     try:
@@ -69,6 +79,12 @@ def create_ticket(employee_email, priority, equipment, description):
                     equipment,
                     description
                 ))
+
+                # Add the status lookup row to DS-03 in the same transaction
+                cur.execute("""
+                    INSERT INTO ds_03 (ticket_id, employee_email, status)
+                    VALUES (%s, %s, 'Open')
+                """, (ticket_id, employee_email))
 
                 conn.commit()
                 cur.close()
@@ -107,10 +123,10 @@ def lookup_status(employee_email, ticket_id):
     try:
         cur = conn.cursor()
 
-        # Query ticket status matching employee email and ticket ID
+        # Query the status lookup table (DS-03) for a matching email and ticket ID
         cur.execute("""
             SELECT ticket_id, status
-            FROM ds_01
+            FROM ds_03
             WHERE employee_email = %s
             AND ticket_id = %s
         """, (employee_email, ticket_id))
@@ -130,14 +146,26 @@ def lookup_status(employee_email, ticket_id):
         conn.close()
 
 
+# Queue sort orders (ALG-03): priority is High, Medium, Low with the oldest
+# ticket first inside each priority
+SORT_ORDERS = {
+    "priority": """
+        CASE priority WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END,
+        created_at ASC
+    """,
+    "oldest": "created_at ASC",
+    "newest": "created_at DESC",
+}
+
+
 # Retrieve all tickets for technician dashboard with optional status/priority filters (FR-05)
-def get_all_tickets(status_filter=None, priority_filter=None):
+# status_filter "active" (the default view) means Open or Assigned; "all" means every status
+def get_all_tickets(status_filter=None, priority_filter=None, sort="priority"):
     conn = get_connection()
 
     try:
         cur = conn.cursor()
 
-        # Base query ordered by most recently submitted tickets
         query = """
             SELECT ticket_id, employee_email, created_at, status, priority, equipment
             FROM ds_01
@@ -146,7 +174,10 @@ def get_all_tickets(status_filter=None, priority_filter=None):
         params = []
 
         # Apply status filter if a valid status is selected
-        if status_filter in VALID_STATUSES:
+        if status_filter == "active":
+            query += " AND status IN ('Open', 'Assigned')"
+
+        elif status_filter in VALID_STATUSES:
             query += " AND status = %s"
             params.append(status_filter)
 
@@ -155,7 +186,7 @@ def get_all_tickets(status_filter=None, priority_filter=None):
             query += " AND priority = %s"
             params.append(priority_filter)
 
-        query += " ORDER BY created_at DESC"
+        query += " ORDER BY " + SORT_ORDERS.get(sort, SORT_ORDERS["priority"])
 
         cur.execute(query, tuple(params))
         rows = cur.fetchall()
@@ -240,6 +271,15 @@ def update_ticket(ticket_id, status, internal_note):
             cur.close()
             raise ValueError("Ticket not found.")
 
+        # Keep DS-03 in step with DS-01 in the same transaction (ALG-06)
+        cur.execute("""
+            INSERT INTO ds_03 (ticket_id, employee_email, status)
+            SELECT ticket_id, employee_email, status
+            FROM ds_01
+            WHERE ticket_id = %s
+            ON CONFLICT (ticket_id) DO UPDATE SET status = EXCLUDED.status
+        """, (ticket_id,))
+
         conn.commit()
         cur.close()
 
@@ -247,15 +287,41 @@ def update_ticket(ticket_id, status, internal_note):
         conn.close()
 
 
-# Generate aggregated hardware ticket summary directly from DS-01 (FR-07 to FR-09)
-def get_hardware_report():
+# List every equipment type that has tickets, for the report type dropdown
+def get_equipment_types():
     conn = get_connection()
 
     try:
         cur = conn.cursor()
 
-        # Group tickets by equipment and count status and high-priority breakdowns
         cur.execute("""
+            SELECT DISTINCT equipment
+            FROM ds_01
+            ORDER BY equipment
+        """)
+
+        rows = cur.fetchall()
+        cur.close()
+
+        return [row[0] for row in rows]
+
+    finally:
+        conn.close()
+
+
+# Generate aggregated hardware ticket summary directly from DS-01 (FR-07 to FR-09)
+# With an equipment type, only that type's row is returned (ALG-07)
+def get_hardware_report(equipment=None):
+    conn = get_connection()
+
+    try:
+        cur = conn.cursor()
+
+        where = "WHERE equipment = %s" if equipment else ""
+        params = (equipment,) if equipment else ()
+
+        # Group tickets by equipment and count status and high-priority breakdowns
+        cur.execute(f"""
             SELECT
                 equipment,
                 COUNT(*) AS total_tickets,
@@ -264,9 +330,10 @@ def get_hardware_report():
                 COUNT(*) FILTER (WHERE status = 'Resolved') AS resolved_count,
                 COUNT(*) FILTER (WHERE priority = 'High') AS high_priority_count
             FROM ds_01
+            {where}
             GROUP BY equipment
             ORDER BY total_tickets DESC, equipment ASC
-        """)
+        """, params)
 
         rows = cur.fetchall()
         cur.close()
@@ -279,6 +346,37 @@ def get_hardware_report():
                 "assigned_count": row[3],
                 "resolved_count": row[4],
                 "high_priority_count": row[5],
+            }
+            for row in rows
+        ]
+
+    finally:
+        conn.close()
+
+
+# Resolved tickets for one equipment type, newest first (ALG-07)
+def get_resolved_tickets(equipment):
+    conn = get_connection()
+
+    try:
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT ticket_id, priority, created_at
+            FROM ds_01
+            WHERE equipment = %s
+            AND status = 'Resolved'
+            ORDER BY created_at DESC
+        """, (equipment,))
+
+        rows = cur.fetchall()
+        cur.close()
+
+        return [
+            {
+                "ticket_id": row[0],
+                "priority": row[1],
+                "created_at": row[2],
             }
             for row in rows
         ]

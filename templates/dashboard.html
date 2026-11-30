@@ -1,90 +1,113 @@
 {% extends "base.html" %}
 
-{% block title %}Technician Dashboard{% endblock %}
+{% block title %}Ticket queue{% endblock %}
 
 {% block area %}area-staff{% endblock %}
 
+{% block page_class %}page--wide{% endblock %}
+
 {% block brand_href %}{{ url_for('dashboard') }}{% endblock %}
+
+{% block nav %}{% include "_staff_nav.html" %}{% endblock %}
 
 {% block content %}
 
-<h1>Technician Dashboard</h1>
+    <h1>Ticket queue</h1>
 
-<p>Logged in as: {{ technician_email }}</p>
+    <div class="queue-layout">
 
-<p>
-    <a href="{{ url_for('hardware_report') }}">View Hardware Report</a>
-</p>
+        <aside aria-label="Queue tools">
+            <form class="panel" method="get" action="{{ url_for('dashboard') }}">
+                <h2>Sort and filter</h2>
 
-<form method="post" action="{{ url_for('logout') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">Log out</button>
-</form>
+                <div class="field">
+                    <label class="field__label" for="sort">Sort by</label>
+                    <select class="input input--compact" id="sort" name="sort">
+                        {% for value, label in [("priority", "Priority, High first"), ("oldest", "Oldest first"), ("newest", "Newest first")] %}
+                            <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-<hr>
+                <div class="field">
+                    <label class="field__label" for="status">Status</label>
+                    <select class="input input--compact" id="status" name="status">
+                        {% for value, label in [("active", "Open and Assigned"), ("Open", "Open"), ("Assigned", "Assigned"), ("Resolved", "Resolved"), ("all", "All statuses")] %}
+                            <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-{% with messages = get_flashed_messages(with_categories=true) %}
-    {% for category, message in messages %}
-        <p class="{{ category }}">{{ message }}</p>
-    {% endfor %}
-{% endwith %}
+                <div class="field">
+                    <label class="field__label" for="priority">Priority</label>
+                    <select class="input input--compact" id="priority" name="priority">
+                        <option value="">All priorities</option>
+                        {% for p in ["High", "Medium", "Low"] %}
+                            <option value="{{ p }}" {% if priority_filter == p %}selected{% endif %}>{{ p }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-<h2>Ticket Queue</h2>
+                <button class="button" type="submit">Update list</button>
+            </form>
 
-<form method="get" action="{{ url_for('dashboard') }}">
-    <label for="status">Status:</label>
-    <select id="status" name="status">
-        <option value="">All Statuses</option>
-        {% for s in ["Open", "Assigned", "Resolved"] %}
-            <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
-        {% endfor %}
-    </select>
+            <form class="panel" method="get" action="{{ url_for('hardware_report') }}">
+                <h2>Hardware report</h2>
 
-    <label for="priority">Priority:</label>
-    <select id="priority" name="priority">
-        <option value="">All Priorities</option>
-        {% for p in ["Low", "Medium", "High"] %}
-            <option value="{{ p }}" {% if priority_filter == p %}selected{% endif %}>{{ p }}</option>
-        {% endfor %}
-    </select>
+                <div class="field">
+                    <label class="field__label" for="equipment">Report type</label>
+                    <select class="input input--compact" id="equipment" name="equipment">
+                        <option value="">All equipment</option>
+                        {% for e in equipment_types %}
+                            <option value="{{ e }}">{{ e }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-    <button type="submit">Filter</button>
-    <a href="{{ url_for('dashboard') }}">Reset</a>
-</form>
+                <button class="button" type="submit">Generate report</button>
+            </form>
+        </aside>
 
-<br>
+        <section aria-label="Tickets">
+            {% include "_flashes.html" %}
 
-{% if tickets %}
-    <table border="1" cellpadding="6" cellspacing="0">
-        <thead>
-            <tr>
-                <th>Ticket ID</th>
-                <th>Employee Email</th>
-                <th>Equipment</th>
-                <th>Priority</th>
-                <th>Status</th>
-                <th>Created At</th>
-                <th>Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for ticket in tickets %}
-                <tr>
-                    <td>{{ ticket.ticket_id }}</td>
-                    <td>{{ ticket.employee_email }}</td>
-                    <td>{{ ticket.equipment }}</td>
-                    <td>{{ ticket.priority }}</td>
-                    <td>{{ ticket.status }}</td>
-                    <td>{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
-                    <td>
-                        <a href="{{ url_for('ticket_detail', ticket_id=ticket.ticket_id) }}">View / Update</a>
-                    </td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-{% else %}
-    <p>No tickets found matching the selected filters.</p>
-{% endif %}
+            {% if tickets %}
+                <p class="result-count">{{ tickets|length }} ticket{{ "" if tickets|length == 1 else "s" }}</p>
+
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Ticket</th>
+                                <th scope="col">Submitted (UTC)</th>
+                                <th scope="col">Priority</th>
+                                <th scope="col">Equipment</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Employee</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ticket in tickets %}
+                                <tr>
+                                    <td><a class="id-link" href="{{ url_for('ticket_detail', ticket_id=ticket.ticket_id) }}">{{ ticket.ticket_id }}</a></td>
+                                    <td class="nowrap">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td><span class="prio prio--{{ ticket.priority }}">{{ ticket.priority }}</span></td>
+                                    <td class="nowrap">{{ ticket.equipment }}</td>
+                                    <td class="status--{{ ticket.status }}">{{ ticket.status }}</td>
+                                    <td>{{ ticket.employee_email }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state">
+                    <p><strong>No tickets match these filters.</strong></p>
+                    <p><a href="{{ url_for('dashboard', status='all') }}">Show all tickets</a></p>
+                </div>
+            {% endif %}
+        </section>
+
+    </div>
 
 {% endblock %}

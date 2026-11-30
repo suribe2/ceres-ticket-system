@@ -1,0 +1,9 @@
+<a href="{{ url_for('dashboard') }}"
+   {% if request.endpoint in ['dashboard', 'ticket_detail'] %}aria-current="page"{% endif %}>Ticket queue</a>
+<a href="{{ url_for('hardware_report') }}"
+   {% if request.endpoint == 'hardware_report' %}aria-current="page"{% endif %}>Hardware report</a>
+<span class="site-nav__who">Logged in as {{ technician_email }}</span>
+<form class="inline-form" method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button button--quiet" type="submit">Log out</button>
+</form>
