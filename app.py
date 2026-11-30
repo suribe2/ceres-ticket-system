@@ -13,6 +13,8 @@ from tickets import (
     get_ticket_by_id,
     update_ticket,
     get_hardware_report,
+    get_equipment_types,
+    get_resolved_tickets,
 )
 from auth import login_technician
 from rate_limit import RateLimitError, check_ticket_limit, record_ticket
@@ -223,10 +225,12 @@ def dashboard():
             priority_filter=priority_filter,
             sort=sort
         )
+        equipment_types = get_equipment_types()
     except psycopg2.Error:
         logger.exception("Failed to load dashboard tickets")
         flash("Unable to load tickets right now.", "error")
         tickets = []
+        equipment_types = []
 
     return render_template(
         "dashboard.html",
@@ -234,7 +238,8 @@ def dashboard():
         tickets=tickets,
         status_filter=status_filter,
         priority_filter=priority_filter,
-        sort=sort
+        sort=sort,
+        equipment_types=equipment_types
     )
 
 
@@ -292,17 +297,30 @@ def hardware_report():
     if not technician_email:
         return redirect(url_for("technician_login"))
 
+    # Report type: one equipment type, or every type when left blank (ALG-07)
+    equipment = request.args.get("equipment", "").strip()
+    resolved_tickets = []
+
     try:
-        report_rows = get_hardware_report()
+        equipment_types = get_equipment_types()
+        report_rows = get_hardware_report(equipment or None)
+
+        if equipment:
+            resolved_tickets = get_resolved_tickets(equipment)
+
     except psycopg2.Error:
         logger.exception("Failed to generate hardware report")
         flash("Unable to generate hardware report.", "error")
+        equipment_types = []
         report_rows = []
 
     return render_template(
         "hardware_report.html",
         technician_email=technician_email,
-        report_rows=report_rows
+        report_rows=report_rows,
+        equipment=equipment,
+        equipment_types=equipment_types,
+        resolved_tickets=resolved_tickets
     )
 
 

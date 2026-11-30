@@ -50,6 +50,22 @@
 
                 <button class="button" type="submit">Update list</button>
             </form>
+
+            <form class="panel" method="get" action="{{ url_for('hardware_report') }}">
+                <h2>Hardware report</h2>
+
+                <div class="field">
+                    <label class="field__label" for="equipment">Report type</label>
+                    <select class="input input--compact" id="equipment" name="equipment">
+                        <option value="">All equipment</option>
+                        {% for e in equipment_types %}
+                            <option value="{{ e }}">{{ e }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button class="button" type="submit">Generate report</button>
+            </form>
         </aside>
 
         <section aria-label="Tickets">

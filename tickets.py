@@ -262,15 +262,41 @@ def update_ticket(ticket_id, status, internal_note):
         conn.close()
 
 
-# Generate aggregated hardware ticket summary directly from DS-01 (FR-07 to FR-09)
-def get_hardware_report():
+# List every equipment type that has tickets, for the report type dropdown
+def get_equipment_types():
     conn = get_connection()
 
     try:
         cur = conn.cursor()
 
-        # Group tickets by equipment and count status and high-priority breakdowns
         cur.execute("""
+            SELECT DISTINCT equipment
+            FROM ds_01
+            ORDER BY equipment
+        """)
+
+        rows = cur.fetchall()
+        cur.close()
+
+        return [row[0] for row in rows]
+
+    finally:
+        conn.close()
+
+
+# Generate aggregated hardware ticket summary directly from DS-01 (FR-07 to FR-09)
+# With an equipment type, only that type's row is returned (ALG-07)
+def get_hardware_report(equipment=None):
+    conn = get_connection()
+
+    try:
+        cur = conn.cursor()
+
+        where = "WHERE equipment = %s" if equipment else ""
+        params = (equipment,) if equipment else ()
+
+        # Group tickets by equipment and count status and high-priority breakdowns
+        cur.execute(f"""
             SELECT
                 equipment,
                 COUNT(*) AS total_tickets,
@@ -279,9 +305,10 @@ def get_hardware_report():
                 COUNT(*) FILTER (WHERE status = 'Resolved') AS resolved_count,
                 COUNT(*) FILTER (WHERE priority = 'High') AS high_priority_count
             FROM ds_01
+            {where}
             GROUP BY equipment
             ORDER BY total_tickets DESC, equipment ASC
-        """)
+        """, params)
 
         rows = cur.fetchall()
         cur.close()
@@ -294,6 +321,37 @@ def get_hardware_report():
                 "assigned_count": row[3],
                 "resolved_count": row[4],
                 "high_priority_count": row[5],
+            }
+            for row in rows
+        ]
+
+    finally:
+        conn.close()
+
+
+# Resolved tickets for one equipment type, newest first (ALG-07)
+def get_resolved_tickets(equipment):
+    conn = get_connection()
+
+    try:
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT ticket_id, priority, created_at
+            FROM ds_01
+            WHERE equipment = %s
+            AND status = 'Resolved'
+            ORDER BY created_at DESC
+        """, (equipment,))
+
+        rows = cur.fetchall()
+        cur.close()
+
+        return [
+            {
+                "ticket_id": row[0],
+                "priority": row[1],
+                "created_at": row[2],
             }
             for row in rows
         ]

@@ -783,6 +783,12 @@ textarea.input {
     margin: 0;
 }
 
+.report-picker .button {
+    min-height: 2.5rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+}
+
 .report-section + .report-section {
     margin-top: 2rem;
 }
