@@ -212,13 +212,16 @@ def dashboard():
     if not technician_email:
         return redirect(url_for("technician_login"))
 
-    status_filter = request.args.get("status", "").strip()
+    # Default view: active tickets (Open and Assigned), High priority first (ALG-03)
+    status_filter = request.args.get("status", "active").strip()
     priority_filter = request.args.get("priority", "").strip()
+    sort = request.args.get("sort", "priority").strip()
 
     try:
         tickets = get_all_tickets(
             status_filter=status_filter,
-            priority_filter=priority_filter
+            priority_filter=priority_filter,
+            sort=sort
         )
     except psycopg2.Error:
         logger.exception("Failed to load dashboard tickets")
@@ -230,7 +233,8 @@ def dashboard():
         technician_email=technician_email,
         tickets=tickets,
         status_filter=status_filter,
-        priority_filter=priority_filter
+        priority_filter=priority_filter,
+        sort=sort
     )
 
 

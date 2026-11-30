@@ -130,14 +130,26 @@ def lookup_status(employee_email, ticket_id):
         conn.close()
 
 
+# Queue sort orders (ALG-03): priority is High, Medium, Low with the oldest
+# ticket first inside each priority
+SORT_ORDERS = {
+    "priority": """
+        CASE priority WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END,
+        created_at ASC
+    """,
+    "oldest": "created_at ASC",
+    "newest": "created_at DESC",
+}
+
+
 # Retrieve all tickets for technician dashboard with optional status/priority filters (FR-05)
-def get_all_tickets(status_filter=None, priority_filter=None):
+# status_filter "active" (the default view) means Open or Assigned; "all" means every status
+def get_all_tickets(status_filter=None, priority_filter=None, sort="priority"):
     conn = get_connection()
 
     try:
         cur = conn.cursor()
 
-        # Base query ordered by most recently submitted tickets
         query = """
             SELECT ticket_id, employee_email, created_at, status, priority, equipment
             FROM ds_01
@@ -146,7 +158,10 @@ def get_all_tickets(status_filter=None, priority_filter=None):
         params = []
 
         # Apply status filter if a valid status is selected
-        if status_filter in VALID_STATUSES:
+        if status_filter == "active":
+            query += " AND status IN ('Open', 'Assigned')"
+
+        elif status_filter in VALID_STATUSES:
             query += " AND status = %s"
             params.append(status_filter)
 
@@ -155,7 +170,7 @@ def get_all_tickets(status_filter=None, priority_filter=None):
             query += " AND priority = %s"
             params.append(priority_filter)
 
-        query += " ORDER BY created_at DESC"
+        query += " ORDER BY " + SORT_ORDERS.get(sort, SORT_ORDERS["priority"])
 
         cur.execute(query, tuple(params))
         rows = cur.fetchall()

@@ -18,14 +18,22 @@
 
         <aside aria-label="Queue tools">
             <form class="panel" method="get" action="{{ url_for('dashboard') }}">
-                <h2>Filter tickets</h2>
+                <h2>Sort and filter</h2>
+
+                <div class="field">
+                    <label class="field__label" for="sort">Sort by</label>
+                    <select class="input input--compact" id="sort" name="sort">
+                        {% for value, label in [("priority", "Priority, High first"), ("oldest", "Oldest first"), ("newest", "Newest first")] %}
+                            <option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
                 <div class="field">
                     <label class="field__label" for="status">Status</label>
                     <select class="input input--compact" id="status" name="status">
-                        <option value="">All statuses</option>
-                        {% for s in ["Open", "Assigned", "Resolved"] %}
-                            <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+                        {% for value, label in [("active", "Open and Assigned"), ("Open", "Open"), ("Assigned", "Assigned"), ("Resolved", "Resolved"), ("all", "All statuses")] %}
+                            <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -79,7 +87,7 @@
             {% else %}
                 <div class="empty-state">
                     <p><strong>No tickets match these filters.</strong></p>
-                    <p><a href="{{ url_for('dashboard') }}">Show all tickets</a></p>
+                    <p><a href="{{ url_for('dashboard', status='all') }}">Show all tickets</a></p>
                 </div>
             {% endif %}
         </section>
