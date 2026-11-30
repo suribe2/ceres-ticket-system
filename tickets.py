@@ -1,3 +1,4 @@
+import re
 import secrets
 import string
 import psycopg2
@@ -10,6 +11,8 @@ MAX_ATTEMPTS = 5
 
 VALID_STATUSES = ("Open", "Assigned", "Resolved")
 VALID_PRIORITIES = ("Low", "Medium", "High")
+
+EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
 # Generate a random ticket ID
@@ -41,6 +44,13 @@ def create_ticket(employee_email, priority, equipment, description):
     priority = priority.strip()
     equipment = equipment.strip()
     description = description.strip()
+
+    # Check formats (design document 7.4): one "@", no spaces, a dot in the domain
+    if not EMAIL_PATTERN.fullmatch(employee_email):
+        raise ValueError("Enter a valid work email, like name@keystone.com.")
+
+    if priority not in VALID_PRIORITIES:
+        raise ValueError("Choose a priority: High, Medium or Low.")
 
     conn = get_connection()
 
