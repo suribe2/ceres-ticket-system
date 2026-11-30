@@ -9,11 +9,13 @@ from psycopg2 import sql
 
 from db import get_connection
 
-# SEC-03, per employee email: one ticket per minute, or one per hour once
-# that email has submitted 5 tickets in the last hour.
+# SEC-03, per employee email: one ticket per minute. Once an email submits
+# 5 tickets within an hour, it can submit one per hour for the next 24 hours.
 TICKET_GAP_SECONDS = 60
 BUSY_TICKET_COUNT = 5
+BUSY_WINDOW_SECONDS = 3600
 BUSY_TICKET_GAP_SECONDS = 3600
+BUSY_LASTS_SECONDS = 86400
 
 # SEC-03, per IP address. Higher than the email limit because a whole office
 # can share one IP address.
@@ -28,7 +30,7 @@ LOGIN_WINDOW_SECONDS = 900
 LOGIN_LOCK_SECONDS = 900
 
 # No limit looks back further than this, so older rows are deleted
-KEEP_EVENTS_SECONDS = 86400
+KEEP_EVENTS_SECONDS = 2 * 86400
 
 
 class RateLimitError(ValueError):
@@ -100,27 +102,50 @@ def _record(event_type, email, ip_address):
 def check_ticket_limit(employee_email, ip_address):
     """Raise RateLimitError if this email or IP address can't submit yet."""
 
-    # Tickets from this email in the last hour, and seconds since the newest
-    count, since_last = _fetch_one("""
-        SELECT count(*),
-               EXTRACT(EPOCH FROM LOCALTIMESTAMP - max(created_at))
-        FROM ds_05_rate_limits
-        WHERE event_type = 'ticket'
-          AND email = %s
-          AND created_at > LOCALTIMESTAMP - make_interval(secs => %s)
-    """, (_normalize_email(employee_email), BUSY_TICKET_GAP_SECONDS))
+    # Busy: in the last 24 hours, some ticket from this email was at least the
+    # 5th within one hour. Also returns the seconds since its newest ticket.
+    busy, since_last = _fetch_one("""
+        SELECT
+            EXISTS (
+                SELECT 1
+                FROM ds_05_rate_limits a
+                WHERE a.event_type = 'ticket'
+                  AND a.email = %(email)s
+                  AND a.created_at > LOCALTIMESTAMP - make_interval(secs => %(lasts)s)
+                  AND (
+                      SELECT count(*)
+                      FROM ds_05_rate_limits b
+                      WHERE b.event_type = 'ticket'
+                        AND b.email = a.email
+                        AND b.created_at > a.created_at - make_interval(secs => %(window)s)
+                        AND b.created_at <= a.created_at
+                  ) >= %(count)s
+            ),
+            EXTRACT(EPOCH FROM LOCALTIMESTAMP - (
+                SELECT max(created_at)
+                FROM ds_05_rate_limits
+                WHERE event_type = 'ticket' AND email = %(email)s
+            ))
+    """, {
+        "email": _normalize_email(employee_email),
+        "lasts": BUSY_LASTS_SECONDS,
+        "window": BUSY_WINDOW_SECONDS,
+        "count": BUSY_TICKET_COUNT,
+    })
 
-    if count >= BUSY_TICKET_COUNT:
-        raise RateLimitError(
-            f"You've submitted {count} tickets in the last hour. "
-            f"Try again in {_wait_text(BUSY_TICKET_GAP_SECONDS - float(since_last))}."
-        )
+    if since_last is not None:
+        if busy and since_last < BUSY_TICKET_GAP_SECONDS:
+            raise RateLimitError(
+                f"You submitted {BUSY_TICKET_COUNT} tickets within an hour, so you can "
+                "submit one ticket per hour for the next 24 hours. "
+                f"Try again in {_wait_text(BUSY_TICKET_GAP_SECONDS - float(since_last))}."
+            )
 
-    if since_last is not None and since_last < TICKET_GAP_SECONDS:
-        raise RateLimitError(
-            "You can submit one ticket per minute. "
-            f"Try again in {_wait_text(TICKET_GAP_SECONDS - float(since_last))}."
-        )
+        if since_last < TICKET_GAP_SECONDS:
+            raise RateLimitError(
+                "You can submit one ticket per minute. "
+                f"Try again in {_wait_text(TICKET_GAP_SECONDS - float(since_last))}."
+            )
 
     # Tickets from this IP address in the window, and seconds until the oldest expires
     count, until_free = _fetch_one("""

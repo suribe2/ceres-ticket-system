@@ -31,7 +31,9 @@ if not secret_key:
     raise RuntimeError("SECRET_KEY must be configured in .env")
 
 app.config["SECRET_KEY"] = secret_key
-app.config["PERMANENT_SESSION_LIFETIME"] = 1800
+# SEC-04: technicians are logged out after 15 minutes without a request
+# (Flask renews the session cookie on every request)
+app.config["PERMANENT_SESSION_LIFETIME"] = 900
 
 # Enable global CSRF protection across all POST forms
 CSRFProtect(app)
