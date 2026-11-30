@@ -42,6 +42,12 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+# Home page: employees land on the ticket form
+@app.route("/", methods=["GET"])
+def home():
+    return redirect(url_for("submit_ticket"))
+
+
 # Employee ticket submission route (FR-01, FR-02)
 @app.route("/submit-ticket", methods=["GET", "POST"])
 def submit_ticket():
