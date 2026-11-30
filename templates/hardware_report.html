@@ -1,53 +1,56 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hardware Report</title>
-</head>
-<body>
+{% extends "base.html" %}
 
-    <h1>Hardware Support Report</h1>
+{% block title %}Hardware report{% endblock %}
 
-    <p>Logged in as: {{ technician_email }}</p>
-    <p><a href="{{ url_for('dashboard') }}">&larr; Back to Dashboard</a></p>
+{% block area %}area-staff{% endblock %}
 
-    <!-- Display error messages if report query fails -->
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <p class="{{ category }}">{{ message }}</p>
-        {% endfor %}
-    {% endwith %}
+{% block page_class %}page--wide{% endblock %}
 
-    <!-- Aggregated equipment breakdown queried from DS-01 -->
+{% block brand_href %}{{ url_for('dashboard') }}{% endblock %}
+
+{% block nav %}{% include "_staff_nav.html" %}{% endblock %}
+
+{% block content %}
+
+    <div class="page-intro">
+        <h1>Hardware report</h1>
+        <p class="lede">Tickets grouped by equipment, so you can see which hardware causes the most problems.</p>
+    </div>
+
+    {% include "_flashes.html" %}
+
     {% if report_rows %}
-        <table border="1" cellpadding="6" cellspacing="0">
-            <thead>
-                <tr>
-                    <th>Equipment</th>
-                    <th>Total Tickets</th>
-                    <th>Open</th>
-                    <th>Assigned</th>
-                    <th>Resolved</th>
-                    <th>High Priority</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in report_rows %}
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
                     <tr>
-                        <td>{{ row.equipment }}</td>
-                        <td>{{ row.total_tickets }}</td>
-                        <td>{{ row.open_count }}</td>
-                        <td>{{ row.assigned_count }}</td>
-                        <td>{{ row.resolved_count }}</td>
-                        <td>{{ row.high_priority_count }}</td>
+                        <th scope="col">Equipment</th>
+                        <th scope="col" class="num">Total</th>
+                        <th scope="col" class="num">Open</th>
+                        <th scope="col" class="num">Assigned</th>
+                        <th scope="col" class="num">Resolved</th>
+                        <th scope="col" class="num">High priority</th>
                     </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for row in report_rows %}
+                        <tr>
+                            <td>{{ row.equipment }}</td>
+                            <td class="num">{{ row.total_tickets }}</td>
+                            <td class="num">{{ row.open_count }}</td>
+                            <td class="num">{{ row.assigned_count }}</td>
+                            <td class="num">{{ row.resolved_count }}</td>
+                            <td class="num">{{ row.high_priority_count }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     {% else %}
-        <p>No ticket data available for hardware reporting.</p>
+        <div class="empty-state">
+            <p><strong>No ticket data available for hardware reporting.</strong></p>
+            <p>The report fills in as employees submit tickets.</p>
+        </div>
     {% endif %}
 
-</body>
-</html>
+{% endblock %}

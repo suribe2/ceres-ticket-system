@@ -4,23 +4,86 @@
 
 {% block area %}area-staff{% endblock %}
 
+{% block page_class %}page--wide{% endblock %}
+
 {% block brand_href %}{{ url_for('dashboard') }}{% endblock %}
 
-{% block nav %}
-    <span class="site-nav__who">Logged in as {{ technician_email }}</span>
-    <form class="inline-form" method="post" action="{{ url_for('logout') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="button button--quiet" type="submit">Log out</button>
-    </form>
-{% endblock %}
+{% block nav %}{% include "_staff_nav.html" %}{% endblock %}
 
 {% block content %}
 
     <h1>Ticket queue</h1>
 
-    <div class="empty-state">
-        <p><strong>The ticket queue is still being built.</strong></p>
-        <p>Open tickets will appear here, sorted by priority and time, once it's ready.</p>
+    <div class="queue-layout">
+
+        <aside aria-label="Queue tools">
+            <form class="panel" method="get" action="{{ url_for('dashboard') }}">
+                <h2>Filter tickets</h2>
+
+                <div class="field">
+                    <label class="field__label" for="status">Status</label>
+                    <select class="input input--compact" id="status" name="status">
+                        <option value="">All statuses</option>
+                        {% for s in ["Open", "Assigned", "Resolved"] %}
+                            <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label class="field__label" for="priority">Priority</label>
+                    <select class="input input--compact" id="priority" name="priority">
+                        <option value="">All priorities</option>
+                        {% for p in ["High", "Medium", "Low"] %}
+                            <option value="{{ p }}" {% if priority_filter == p %}selected{% endif %}>{{ p }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button class="button" type="submit">Update list</button>
+            </form>
+        </aside>
+
+        <section aria-label="Tickets">
+            {% include "_flashes.html" %}
+
+            {% if tickets %}
+                <p class="result-count">{{ tickets|length }} ticket{{ "" if tickets|length == 1 else "s" }}</p>
+
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Ticket</th>
+                                <th scope="col">Submitted (UTC)</th>
+                                <th scope="col">Priority</th>
+                                <th scope="col">Equipment</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Employee</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ticket in tickets %}
+                                <tr>
+                                    <td><a class="id-link" href="{{ url_for('ticket_detail', ticket_id=ticket.ticket_id) }}">{{ ticket.ticket_id }}</a></td>
+                                    <td class="nowrap">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td><span class="prio prio--{{ ticket.priority }}">{{ ticket.priority }}</span></td>
+                                    <td class="nowrap">{{ ticket.equipment }}</td>
+                                    <td class="status--{{ ticket.status }}">{{ ticket.status }}</td>
+                                    <td>{{ ticket.employee_email }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state">
+                    <p><strong>No tickets match these filters.</strong></p>
+                    <p><a href="{{ url_for('dashboard') }}">Show all tickets</a></p>
+                </div>
+            {% endif %}
+        </section>
+
     </div>
 
 {% endblock %}

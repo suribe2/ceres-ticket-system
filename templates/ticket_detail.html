@@ -1,78 +1,72 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ticket {{ ticket.ticket_id }}</title>
-</head>
-<body>
+{% extends "base.html" %}
 
-    <h1>Ticket Details: {{ ticket.ticket_id }}</h1>
+{% block title %}Ticket {{ ticket.ticket_id }}{% endblock %}
 
-    <p><a href="{{ url_for('dashboard') }}">&larr; Back to Dashboard</a></p>
+{% block area %}area-staff{% endblock %}
 
-    <!-- Display validation, database, or success messages -->
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <p class="{{ category }}">{{ message }}</p>
-        {% endfor %}
-    {% endwith %}
+{% block page_class %}page--wide{% endblock %}
 
-    <!-- Read-only ticket metadata -->
-    <table border="1" cellpadding="6" cellspacing="0">
-        <tr>
-            <th>Ticket ID</th>
-            <td>{{ ticket.ticket_id }}</td>
-        </tr>
-        <tr>
-            <th>Employee Email</th>
-            <td>{{ ticket.employee_email }}</td>
-        </tr>
-        <tr>
-            <th>Created At</th>
-            <td>{{ ticket.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-        </tr>
-        <tr>
-            <th>Priority</th>
-            <td>{{ ticket.priority }}</td>
-        </tr>
-        <tr>
-            <th>Equipment</th>
-            <td>{{ ticket.equipment }}</td>
-        </tr>
-        <tr>
-            <th>Description</th>
-            <td>{{ ticket.description }}</td>
-        </tr>
-    </table>
+{% block brand_href %}{{ url_for('dashboard') }}{% endblock %}
 
-    <br>
+{% block nav %}{% include "_staff_nav.html" %}{% endblock %}
 
-    <h2>Update Ticket</h2>
+{% block content %}
 
-    <!-- Technician form to update ticket status and internal notes -->
-    <form method="post" action="{{ url_for('ticket_detail', ticket_id=ticket.ticket_id) }}">
-        <!-- CSRF protection -->
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <a class="back-link" href="{{ url_for('dashboard') }}">Back to the ticket queue</a>
 
-        <!-- Ticket status selector -->
-        <label for="status">Status:</label>
-        <select id="status" name="status" required>
-            {% for s in ["Open", "Assigned", "Resolved"] %}
-                <option value="{{ s }}" {% if ticket.status == s %}selected{% endif %}>{{ s }}</option>
-            {% endfor %}
-        </select>
+    <h1>Ticket</h1>
+    <div class="ticket-ref">
+        <span class="tape tape--small">{{ ticket.ticket_id }}</span>
+    </div>
 
-        <br><br>
+    <div class="ticket-layout">
 
-        <!-- Internal technician notes -->
-        <label for="internal_note">Internal Technician Note:</label><br>
-        <textarea id="internal_note" name="internal_note" rows="5" cols="50">{{ ticket.internal_note }}</textarea>
+        <section aria-label="Ticket details">
+            <dl class="details">
+                <dt>Submitted</dt>
+                <dd>{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }} UTC</dd>
+                <dt>Employee</dt>
+                <dd>{{ ticket.employee_email }}</dd>
+                <dt>Priority</dt>
+                <dd><span class="prio prio--{{ ticket.priority }}">{{ ticket.priority }}</span></dd>
+                <dt>Equipment</dt>
+                <dd>{{ ticket.equipment }}</dd>
+                <dt>Status</dt>
+                <dd>{{ ticket.status }}</dd>
+            </dl>
 
-        <br><br>
+            <div class="description">
+                <h2>Description</h2>
+                <p>{{ ticket.description }}</p>
+            </div>
+        </section>
 
-        <button type="submit">Save Changes</button>
-    </form>
+        <form class="panel" method="post" action="{{ url_for('ticket_detail', ticket_id=ticket.ticket_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-</body>
-</html>
+            <h2>Update ticket</h2>
+
+            {% include "_flashes.html" %}
+
+            <div class="field">
+                <label class="field__label" for="status">Status</label>
+                <select class="input input--compact" id="status" name="status" required>
+                    {% for s in ["Open", "Assigned", "Resolved"] %}
+                        <option value="{{ s }}" {% if ticket.status == s %}selected{% endif %}>{{ s }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="field">
+                <label class="field__label" for="internal_note">Internal note</label>
+                <p class="field__hint" id="internal_note-hint">Only technicians see this. The employee never does.</p>
+                <textarea class="input" id="internal_note" name="internal_note" rows="6"
+                          aria-describedby="internal_note-hint">{{ ticket.internal_note }}</textarea>
+            </div>
+
+            <button class="button" type="submit">Save changes</button>
+        </form>
+
+    </div>
+
+{% endblock %}
