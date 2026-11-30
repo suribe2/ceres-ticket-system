@@ -17,7 +17,7 @@ from tickets import (
     get_resolved_tickets,
 )
 from auth import login_technician
-from rate_limit import RateLimitError, check_ticket_limit, record_ticket
+from rate_limit import check_and_record_ticket, GENERIC_LOGIN_MESSAGE
 
 
 load_dotenv()
@@ -67,8 +67,8 @@ def submit_ticket():
         }
 
         try:
-            # SEC-03: a RateLimitError is shown like any other form error
-            check_ticket_limit(form_data["employee_email"], request.remote_addr)
+            # SEC-03: checked and recorded in one locked transaction
+            check_and_record_ticket(form_data["employee_email"], request.remote_addr)
 
             ticket_id = create_ticket(
                 employee_email=form_data["employee_email"],
@@ -76,8 +76,6 @@ def submit_ticket():
                 equipment=form_data["equipment"],
                 description=form_data["description"]
             )
-
-            record_ticket(form_data["employee_email"], request.remote_addr)
 
             session["ticket_id"] = ticket_id
 
@@ -179,6 +177,8 @@ def technician_login():
         password = request.form.get("password", "")
 
         try:
+            # auth.py checks the lock (SEC-06), verifies the password,
+            # and records failures and successes
             technician = login_technician(
                 technician_email=form_data["technician_email"],
                 password=password,
@@ -188,17 +188,14 @@ def technician_login():
             # Reset session before storing authenticated technician email
             session.clear()
             session.permanent = True
-
             session["technician_email"] = technician["technician_email"]
 
             return redirect(url_for("dashboard"))
 
-        # SEC-06: locked out after too many failed attempts
-        except RateLimitError as error:
-            flash(str(error), "error")
-
         except ValueError:
-            flash("Invalid email or password.", "error")
+            # Wrong password, unknown email, and locked accounts all get
+            # the same message
+            flash(GENERIC_LOGIN_MESSAGE, "error")
 
         except psycopg2.Error:
             logger.exception("Technician login failed")

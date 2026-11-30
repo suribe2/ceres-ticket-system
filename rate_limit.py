@@ -3,19 +3,20 @@
 Every ticket submitted and every failed login is saved in DS-05 with its email
 and IP address, so the limits still hold after a restart.
 """
+import logging
 import math
 
 from psycopg2 import sql
 
 from db import get_connection
 
-# SEC-03, per employee email: one ticket per minute. Once an email submits
-# 5 tickets within an hour, it can submit one per hour for the next 24 hours.
+logger = logging.getLogger(__name__)
+
+# SEC-03, per employee email: one ticket per minute, or one per hour once
+# that email has submitted 5 tickets in the last hour.
 TICKET_GAP_SECONDS = 60
 BUSY_TICKET_COUNT = 5
-BUSY_WINDOW_SECONDS = 3600
 BUSY_TICKET_GAP_SECONDS = 3600
-BUSY_LASTS_SECONDS = 86400
 
 # SEC-03, per IP address. Higher than the email limit because a whole office
 # can share one IP address.
@@ -29,8 +30,12 @@ IP_LOGIN_FAILURE_LIMIT = 20
 LOGIN_WINDOW_SECONDS = 900
 LOGIN_LOCK_SECONDS = 900
 
+# Locked logins show the same message as a wrong password, so an attacker
+# can't use the lockout to find which emails are real technician accounts.
+GENERIC_LOGIN_MESSAGE = "Invalid email or password."
+
 # No limit looks back further than this, so older rows are deleted
-KEEP_EVENTS_SECONDS = 2 * 86400
+KEEP_EVENTS_SECONDS = 86400
 
 
 class RateLimitError(ValueError):
@@ -83,90 +88,111 @@ def _execute(query, params):
 
 
 def _record(event_type, email, ip_address):
-    _execute("""
-        INSERT INTO ds_05_rate_limits (event_type, email, ip_address)
-        VALUES (%s, %s, %s);
+    conn = get_connection()
 
-        DELETE FROM ds_05_rate_limits
-        WHERE created_at < LOCALTIMESTAMP - make_interval(secs => %s);
-    """, (
-        event_type,
-        _normalize_email(email),
-        _normalize_ip(ip_address),
-        KEEP_EVENTS_SECONDS
-    ))
+    try:
+        cur = conn.cursor()
+
+        cur.execute("""
+            INSERT INTO ds_05_rate_limits (event_type, email, ip_address)
+            VALUES (%s, %s, %s)
+        """, (event_type, _normalize_email(email), _normalize_ip(ip_address)))
+
+        # Remove events too old to affect any limit
+        cur.execute("""
+            DELETE FROM ds_05_rate_limits
+            WHERE created_at < now() - make_interval(secs => %s)
+        """, (KEEP_EVENTS_SECONDS,))
+
+        conn.commit()
+        cur.close()
+
+    finally:
+        conn.close()
 
 
 # ---------- Ticket submissions (SEC-03) ----------
 
-def check_ticket_limit(employee_email, ip_address):
-    """Raise RateLimitError if this email or IP address can't submit yet."""
+def _check_ticket_limit_with_cursor(cur, email, ip_address):
+    """Raise RateLimitError if this email or IP can't submit yet.
 
-    # Busy: in the last 24 hours, some ticket from this email was at least the
-    # 5th within one hour. Also returns the seconds since its newest ticket.
-    busy, since_last = _fetch_one("""
-        SELECT
-            EXISTS (
-                SELECT 1
-                FROM ds_05_rate_limits a
-                WHERE a.event_type = 'ticket'
-                  AND a.email = %(email)s
-                  AND a.created_at > LOCALTIMESTAMP - make_interval(secs => %(lasts)s)
-                  AND (
-                      SELECT count(*)
-                      FROM ds_05_rate_limits b
-                      WHERE b.event_type = 'ticket'
-                        AND b.email = a.email
-                        AND b.created_at > a.created_at - make_interval(secs => %(window)s)
-                        AND b.created_at <= a.created_at
-                  ) >= %(count)s
-            ),
-            EXTRACT(EPOCH FROM LOCALTIMESTAMP - (
-                SELECT max(created_at)
-                FROM ds_05_rate_limits
-                WHERE event_type = 'ticket' AND email = %(email)s
-            ))
-    """, {
-        "email": _normalize_email(employee_email),
-        "lasts": BUSY_LASTS_SECONDS,
-        "window": BUSY_WINDOW_SECONDS,
-        "count": BUSY_TICKET_COUNT,
-    })
+    Runs on the caller's cursor so it sees the same locked transaction.
+    """
+    # Tickets from this email in the last hour, and seconds since the newest
+    cur.execute("""
+        SELECT count(*),
+               EXTRACT(EPOCH FROM now() - max(created_at))
+        FROM ds_05_rate_limits
+        WHERE event_type = 'ticket'
+          AND email = %s
+          AND created_at > now() - make_interval(secs => %s)
+    """, (email, BUSY_TICKET_GAP_SECONDS))
+    count, since_last = cur.fetchone()
 
-    if since_last is not None:
-        if busy and since_last < BUSY_TICKET_GAP_SECONDS:
-            raise RateLimitError(
-                f"You submitted {BUSY_TICKET_COUNT} tickets within an hour, so you can "
-                "submit one ticket per hour for the next 24 hours. "
-                f"Try again in {_wait_text(BUSY_TICKET_GAP_SECONDS - float(since_last))}."
-            )
+    if count >= BUSY_TICKET_COUNT:
+        raise RateLimitError(
+            f"You've submitted {count} tickets in the last hour. "
+            f"Try again in {_wait_text(BUSY_TICKET_GAP_SECONDS - float(since_last))}."
+        )
 
-        if since_last < TICKET_GAP_SECONDS:
-            raise RateLimitError(
-                "You can submit one ticket per minute. "
-                f"Try again in {_wait_text(TICKET_GAP_SECONDS - float(since_last))}."
-            )
+    if since_last is not None and since_last < TICKET_GAP_SECONDS:
+        raise RateLimitError(
+            "You can submit one ticket per minute. "
+            f"Try again in {_wait_text(TICKET_GAP_SECONDS - float(since_last))}."
+        )
 
     # Tickets from this IP address in the window, and seconds until the oldest expires
-    count, until_free = _fetch_one("""
+    cur.execute("""
         SELECT count(*),
                EXTRACT(EPOCH FROM min(created_at)
-                   + make_interval(secs => %s) - LOCALTIMESTAMP)
+                   + make_interval(secs => %s) - now())
         FROM ds_05_rate_limits
         WHERE event_type = 'ticket'
           AND ip_address = %s
-          AND created_at > LOCALTIMESTAMP - make_interval(secs => %s)
-    """, (IP_TICKET_WINDOW_SECONDS, _normalize_ip(ip_address), IP_TICKET_WINDOW_SECONDS))
+          AND created_at > now() - make_interval(secs => %s)
+    """, (IP_TICKET_WINDOW_SECONDS, ip_address, IP_TICKET_WINDOW_SECONDS))
+    ip_count, until_free = cur.fetchone()
 
-    if count >= IP_TICKET_LIMIT:
+    if ip_count >= IP_TICKET_LIMIT:
         raise RateLimitError(
             "Too many tickets have been submitted from this network. "
             f"Try again in {_wait_text(float(until_free))}."
         )
 
 
-def record_ticket(employee_email, ip_address):
-    _record("ticket", employee_email, ip_address)
+def check_and_record_ticket(employee_email, ip_address):
+    """Check both ticket limits and record the attempt in one transaction.
+
+    The attempt is recorded before the ticket is created, so a failed insert
+    still counts toward the limit. That stops failures being used to bypass it.
+    """
+    email = _normalize_email(employee_email)
+    ip = _normalize_ip(ip_address)
+
+    conn = get_connection()
+
+    try:
+        cur = conn.cursor()
+
+        # Other requests for this email wait here until this transaction commits
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (email,))
+
+        _check_ticket_limit_with_cursor(cur, email, ip)
+
+        cur.execute("""
+            INSERT INTO ds_05_rate_limits (event_type, email, ip_address)
+            VALUES ('ticket', %s, %s)
+        """, (email, ip))
+
+        conn.commit()
+        cur.close()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
 
 
 # ---------- Technician logins (SEC-06) ----------
@@ -180,9 +206,9 @@ _LOCK_QUERY = """
         WHERE event_type = 'failed_login' AND {column} = %(key)s
     )
     SELECT EXTRACT(EPOCH FROM newest.at
-               + make_interval(secs => %(lock)s) - LOCALTIMESTAMP)
+               + make_interval(secs => %(lock)s) - now())
     FROM newest
-    WHERE newest.at > LOCALTIMESTAMP - make_interval(secs => %(lock)s)
+    WHERE newest.at > now() - make_interval(secs => %(lock)s)
       AND (
           SELECT count(*)
           FROM ds_05_rate_limits
@@ -194,8 +220,11 @@ _LOCK_QUERY = """
 
 
 def check_login_lock(technician_email, ip_address):
-    """Raise RateLimitError while this email or IP address is locked out."""
+    """Raise RateLimitError while this email or IP address is locked out.
 
+    The user sees the same message as a wrong password. The wait time is
+    written to the server log only.
+    """
     for column, key, limit in (
         ("email", _normalize_email(technician_email), LOGIN_FAILURE_LIMIT),
         ("ip_address", _normalize_ip(ip_address), IP_LOGIN_FAILURE_LIMIT),
@@ -210,10 +239,11 @@ def check_login_lock(technician_email, ip_address):
         })
 
         if row:
-            raise RateLimitError(
-                "Too many failed log-in attempts. "
-                f"Try again in {_wait_text(float(row[0]))}."
+            logger.warning(
+                "Login locked for %s=%s, %s left",
+                column, key, _wait_text(float(row[0]))
             )
+            raise RateLimitError(GENERIC_LOGIN_MESSAGE)
 
 
 def record_failed_login(technician_email, ip_address):

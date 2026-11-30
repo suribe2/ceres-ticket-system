@@ -34,7 +34,7 @@ CREATE TABLE ds_03 (
         ON DELETE CASCADE
 );
 
--- DS-05: Rate Limit Table (SEC-03, SEC-06)
+-- DS-05: Rate limits (SEC-03, SEC-06)
 -- One row per ticket submitted or failed technician login
 CREATE TABLE ds_05_rate_limits (
     event_id BIGSERIAL PRIMARY KEY,
@@ -42,8 +42,8 @@ CREATE TABLE ds_05_rate_limits (
         CHECK (event_type IN ('ticket', 'failed_login')),
     email VARCHAR(255) NOT NULL,
     ip_address VARCHAR(45) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_ds_05_email ON ds_05_rate_limits(event_type, email, created_at);
-CREATE INDEX idx_ds_05_ip ON ds_05_rate_limits(event_type, ip_address, created_at);
+CREATE INDEX idx_ds_05_email_type_time
+    ON ds_05_rate_limits (email, event_type, created_at);
