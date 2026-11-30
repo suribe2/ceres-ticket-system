@@ -6,9 +6,16 @@ from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from flask_wtf.csrf import CSRFProtect
 
-from tickets import create_ticket, lookup_status
+from tickets import (
+    create_ticket,
+    lookup_status,
+    get_all_tickets,
+    get_ticket_by_id,
+    update_ticket,
+    get_hardware_report,
+)
 from auth import login_technician
-from rate_limit import RateLimitError, check_ticket_limit, record_ticket
+from rate_limit import check_and_record_ticket, GENERIC_LOGIN_MESSAGE
 
 
 load_dotenv()
@@ -47,8 +54,8 @@ def submit_ticket():
         }
 
         try:
-            # SEC-03: a RateLimitError is shown like any other form error
-            check_ticket_limit(form_data["employee_email"], request.remote_addr)
+            # SEC-03: checked and recorded in one locked transaction
+            check_and_record_ticket(form_data["employee_email"], request.remote_addr)
 
             ticket_id = create_ticket(
                 employee_email=form_data["employee_email"],
@@ -56,8 +63,6 @@ def submit_ticket():
                 equipment=form_data["equipment"],
                 description=form_data["description"]
             )
-
-            record_ticket(form_data["employee_email"], request.remote_addr)
 
             session["ticket_id"] = ticket_id
 
@@ -155,6 +160,8 @@ def technician_login():
         password = request.form.get("password", "")
 
         try:
+            # auth.py checks the lock (SEC-06), verifies the password,
+            # and records failures and successes
             technician = login_technician(
                 technician_email=form_data["technician_email"],
                 password=password,
@@ -163,17 +170,14 @@ def technician_login():
 
             session.clear()
             session.permanent = True
-
             session["technician_email"] = technician["technician_email"]
 
             return redirect(url_for("dashboard"))
 
-        # SEC-06: locked out after too many failed attempts
-        except RateLimitError as error:
-            flash(str(error), "error")
-
         except ValueError:
-            flash("Invalid email or password.", "error")
+            # Wrong password, unknown email, and locked accounts all get
+            # the same message
+            flash(GENERIC_LOGIN_MESSAGE, "error")
 
         except psycopg2.Error:
             logger.exception("Technician login failed")
@@ -192,15 +196,101 @@ def technician_login():
 def dashboard():
     technician_email = session.get("technician_email")
 
+    # Require authenticated technician session
     if not technician_email:
         return redirect(url_for("technician_login"))
 
+    status_filter = request.args.get("status", "").strip()
+    priority_filter = request.args.get("priority", "").strip()
+
+    try:
+        tickets = get_all_tickets(
+            status_filter=status_filter,
+            priority_filter=priority_filter
+        )
+    except psycopg2.Error:
+        logger.exception("Failed to load dashboard tickets")
+        flash("Unable to load tickets right now.", "error")
+        tickets = []
+
     return render_template(
         "dashboard.html",
-        technician_email=technician_email
+        technician_email=technician_email,
+        tickets=tickets,
+        status_filter=status_filter,
+        priority_filter=priority_filter
     )
 
 
+# Individual ticket detail view and status/internal note update route (FR-06, FR-11)
+@app.route("/ticket/<ticket_id>", methods=["GET", "POST"])
+def ticket_detail(ticket_id):
+    technician_email = session.get("technician_email")
+
+    # Require authenticated technician session
+    if not technician_email:
+        return redirect(url_for("technician_login"))
+
+    # Handle technician status and internal note updates
+    if request.method == "POST":
+        new_status = request.form.get("status", "").strip()
+        internal_note = request.form.get("internal_note", "")
+
+        try:
+            update_ticket(ticket_id, new_status, internal_note)
+            flash("Ticket updated successfully.", "success")
+            return redirect(url_for("ticket_detail", ticket_id=ticket_id))
+
+        except ValueError as error:
+            flash(str(error), "error")
+
+        except psycopg2.Error:
+            logger.exception("Failed to update ticket")
+            flash("Something went wrong while updating the ticket.", "error")
+
+    # Fetch current ticket details for display
+    try:
+        ticket = get_ticket_by_id(ticket_id)
+    except psycopg2.Error:
+        logger.exception("Failed to load ticket details")
+        flash("Unable to load ticket details.", "error")
+        return redirect(url_for("dashboard"))
+
+    if not ticket:
+        flash("Ticket not found.", "error")
+        return redirect(url_for("dashboard"))
+
+    return render_template(
+        "ticket_detail.html",
+        technician_email=technician_email,
+        ticket=ticket
+    )
+
+
+# Hardware equipment summary report route (FR-07 to FR-09)
+@app.route("/hardware-report", methods=["GET"])
+def hardware_report():
+    technician_email = session.get("technician_email")
+
+    # Require authenticated technician session
+    if not technician_email:
+        return redirect(url_for("technician_login"))
+
+    try:
+        report_rows = get_hardware_report()
+    except psycopg2.Error:
+        logger.exception("Failed to generate hardware report")
+        flash("Unable to generate hardware report.", "error")
+        report_rows = []
+
+    return render_template(
+        "hardware_report.html",
+        technician_email=technician_email,
+        report_rows=report_rows
+    )
+
+
+# Technician logout route
 @app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
