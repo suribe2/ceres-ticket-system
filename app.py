@@ -15,6 +15,7 @@ from tickets import (
     get_hardware_report,
 )
 from auth import login_technician
+from rate_limit import check_and_record_ticket, GENERIC_LOGIN_MESSAGE
 
 
 load_dotenv()
@@ -56,6 +57,9 @@ def submit_ticket():
         }
 
         try:
+            # SEC-03: checked and recorded in one locked transaction
+            check_and_record_ticket(form_data["employee_email"], request.remote_addr)
+
             ticket_id = create_ticket(
                 employee_email=form_data["employee_email"],
                 priority=form_data["priority"],
@@ -163,21 +167,25 @@ def technician_login():
         password = request.form.get("password", "")
 
         try:
+            # auth.py checks the lock (SEC-06), verifies the password,
+            # and records failures and successes
             technician = login_technician(
                 technician_email=form_data["technician_email"],
-                password=password
+                password=password,
+                ip_address=request.remote_addr
             )
 
             # Reset session before storing authenticated technician email
             session.clear()
             session.permanent = True
-
             session["technician_email"] = technician["technician_email"]
 
             return redirect(url_for("dashboard"))
 
         except ValueError:
-            flash("Invalid email or password.", "error")
+            # Wrong password, unknown email, and locked accounts all get
+            # the same message
+            flash(GENERIC_LOGIN_MESSAGE, "error")
 
         except psycopg2.Error:
             logger.exception("Technician login failed")

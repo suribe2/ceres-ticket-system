@@ -33,3 +33,17 @@ CREATE TABLE ds_03 (
         REFERENCES ds_01(ticket_id)
         ON DELETE CASCADE
 );
+
+-- DS-05: Rate limits (SEC-03, SEC-06)
+-- One row per ticket submitted or failed technician login
+CREATE TABLE ds_05_rate_limits (
+    event_id BIGSERIAL PRIMARY KEY,
+    event_type VARCHAR(20) NOT NULL
+        CHECK (event_type IN ('ticket', 'failed_login')),
+    email VARCHAR(255) NOT NULL,
+    ip_address VARCHAR(45) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_ds_05_email_type_time
+    ON ds_05_rate_limits (email, event_type, created_at);
